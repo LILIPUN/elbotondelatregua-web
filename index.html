@@ -2537,5 +2537,28 @@ function diagOpen() {
   document.addEventListener('pointerdown', e => { if (cur === 's-home' && e.target.closest('#homeBtn,#btnStart')) soft(); }, { capture: true, passive: true });
 })();
 
+/* ---------- métricas anónimas (sin cookies ni datos personales) ---------- */
+(function () {
+  if (inFrame || !/^https?:$/.test(location.protocol) || /^(localhost|127\.|192\.168\.)/.test(location.hostname)) return;
+  const T = (e, d) => { try { const b = JSON.stringify(Object.assign({ e }, d || {}));
+    if (!(navigator.sendBeacon && navigator.sendBeacon('/api/e', new Blob([b], { type: 'text/plain' })))) fetch('/api/e', { method: 'POST', body: b, keepalive: true }).catch(() => {}); } catch (x) {} };
+  const os = isIOS ? 'ios' : /android/i.test(navigator.userAgent) ? 'android' : 'desktop';
+  let ref = ''; try { ref = document.referrer ? new URL(document.referrer).hostname : ''; } catch (x) {}
+  const u = new URLSearchParams(location.search);
+  T('v', { m: standalone ? 1 : 0, os, r: ref, src: u.get('utm_source') || u.get('src') || '' });
+  const seen = {}, g0 = go;
+  go = function (id) { const r = g0.apply(this, arguments);
+    if (!seen[id]) { seen[id] = 1; const d = { s: id };
+      if (id === 's-tono' && S.cum) d.c = D.C.some(c => c.k === S.cum.k) ? S.cum.k : 'Escrita a mano';
+      if (id === 's-reg') d.t = S.tone;
+      if (id === 's-exp') d.p = S.people.length;
+      if (id === 's-cromo') d.i = S.inc;
+      T('s', d); }
+    return r; };
+  const f0 = fireAlarm; fireAlarm = function () { const r = f0.apply(this, arguments); T('a', { n: S.inc }); return r; };
+  [['crShare', 'cromo'], ['crSave', 'guardar'], ['crApp', 'app']].forEach(([id, k]) => { const b = $(id); if (b) b.addEventListener('click', () => T('sh', { k }), true); });
+  window.addEventListener('appinstalled', () => T('i', {}));
+})();
+
 </script>
 </body></html>
