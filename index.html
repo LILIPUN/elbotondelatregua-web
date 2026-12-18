@@ -1141,7 +1141,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}.pie2{white-space:nowra
   </ol>
   <div class="grow"></div>
   <button class="cta" id="btnInstall" hidden>Instalar el botón</button>
-  <button class="lnk" id="skipInst" style="align-self:center;margin-top:10px">Seguir en el navegador</button>
+  <button class="lnk" id="skipInst" style="align-self:center;margin-top:10px">Seguir sin instalar</button>
 </section>
 
 <!-- 01 PORTADA -->
@@ -1622,7 +1622,8 @@ else {
   }
 }
 function ribbon(on) { $('ribbon').hidden = !on; document.body.classList.toggle('has-rb', on); }
-$('skipInst').onclick = () => { ribbon(true); go('s-home'); };
+let instNext = null;
+$('skipInst').onclick = () => { ribbon(true); if (instNext) { const f = instNext; instNext = null; go('s-what'); f(); } else go('s-home'); };
 $('ribbon').onclick = () => go('s-inst');
 if ('serviceWorker' in navigator && !inFrame) navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -1630,7 +1631,12 @@ if ('serviceWorker' in navigator && !inFrame) navigator.serviceWorker.register('
 $('homeBtn').onclick = () => { const b = $('homeBtn'); b.classList.add('hit'); ac(); pressFX(b); setTimeout(() => { b.classList.remove('hit'); $('btnStart').click(); }, 260); };
 $('btnStart').onclick = () => { ac(); go('s-what'); };
 $('btnWhat').onclick = () => {
-  ac(); chime();
+  ac();
+  if (!standalone && !inFrame && !localStorage.getItem('tregua.inst')) { try { localStorage.setItem('tregua.inst', '1'); } catch (x) {} instNext = sndSheet; go('s-inst'); return; }
+  sndSheet();
+};
+function sndSheet() {
+  chime();
   sheet(`<div class="snd">
   <div class="snd-ico"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="#fff"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></div>
   <div class="snd-tx"><b>Sube el volumen y quita el modo silencio.</b><span>La alarma tiene que oírse desde la cocina.</span></div>
@@ -1639,7 +1645,7 @@ $('btnWhat').onclick = () => {
   $('sndTest').onclick = () => { siren(); clearTimeout(window._tst); const stop = () => { clearTimeout(window._tst); window._tst = setTimeout(() => { if (HTMLA) { try { AEL.s.pause(); } catch (x) {} } else { try { if (SIREN_SRC) SIREN_SRC.stop(); } catch (x) {} } }, 2400); };
     if (HTMLA && AEL.s) { if (!AEL.s.paused && AEL.s.currentTime > 0) stop(); else { AEL.s.addEventListener('playing', stop, { once: true }); window._tst = setTimeout(stop, 9000); } } else stop(); };
   $('sndOk').onclick = () => { closeSheet(); lock(); sayId(pick(['act1', 'act2', 'act3', 'act4', 'act5', 'act6'])); CG = null; renderCum(); go('s-cumbre'); };
-};
+}
 $('lnkCert').onclick = () => { go('s-cert'); drawCert(); };
 $('lnkAbout').onclick = () => go('s-about');
 function sheet(html, cls) { $('sheetIn').innerHTML = html; $('sheet').classList.toggle('mini', cls === 'mini'); $('sheet').classList.add('on'); }
