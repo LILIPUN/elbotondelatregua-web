@@ -1,0 +1,15 @@
+{
+  "name": "El Botón de la Tregua",
+  "short_name": "Tregua",
+  "start_url": "./?src=app",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "portrait",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    {"src": "icon-gdn-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "icon-gdn-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
