@@ -1,6 +1,6 @@
 // Métricas anónimas de El Botón de la Tregua + panel /admin.
 // Sin dependencias. Sin cookies. No guarda IPs: cada visitante es un hash diario (IP+navegador+sal que cambia cada día).
-// Clave del panel: variable de entorno ADMIN_PASSWORD (solo en el servidor, nunca en el repo).
+// Clave del panel: variable de entorno ADMIN_PASSWORD (solo en el servidor, nunca en el repo). Se entra solo con la clave (formulario + cookie firmada).
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const PORT = 3001, DIR = process.env.DATA_DIR || '/data', TZ = 'Europe/Madrid';
@@ -46,17 +46,27 @@ function record(body, ip, ua) {
   fs.appendFile(path.join(DIR, 'ev-' + dayOf(t).slice(0, 7) + '.jsonl'), JSON.stringify(r) + '\n', () => {});
 }
 
-/* ---- acceso ---- */
+/* ---- acceso: solo clave, con cookie firmada de 30 días ---- */
 const FAIL = new Map();
-function authOK(req, ip) {
-  const pw = process.env.ADMIN_PASSWORD; if (!pw) return null;
+const key = () => crypto.createHash('sha256').update('tregua-admin|' + process.env.ADMIN_PASSWORD).digest();
+const sign = x => crypto.createHmac('sha256', key()).update(x).digest('hex');
+function cookieOK(req) {
+  const m = /(?:^|;\s*)tadm=(\d+)\.([a-f0-9]{64})/.exec(req.headers.cookie || ''); if (!m || +m[1] < Date.now()) return false;
+  const a = Buffer.from(sign(m[1])), b = Buffer.from(m[2]); return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function pwOK(given, ip) {
   const f = FAIL.get(ip); if (f && f.n >= 8 && Date.now() - f.t < 15 * 60e3) return false;
-  const m = /^Basic (.+)$/.exec(req.headers.authorization || ''); if (!m) return false;
-  const given = Buffer.from(m[1], 'base64').toString().replace(/^[^:]*:/, '');
-  const a = crypto.createHash('sha256').update(given).digest(), b = crypto.createHash('sha256').update(pw).digest();
+  const a = crypto.createHash('sha256').update(String(given)).digest(), b = crypto.createHash('sha256').update(process.env.ADMIN_PASSWORD).digest();
   if (crypto.timingSafeEqual(a, b)) { FAIL.delete(ip); return true; }
   FAIL.set(ip, { n: (f && Date.now() - f.t < 15 * 60e3 ? f.n : 0) + 1, t: Date.now() }); return false;
 }
+const login = err => `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Centro de mando</title>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@600;800&display=swap" rel="stylesheet">
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0a0a;color:#efe7d8;font:15px Inter,system-ui,sans-serif}form{width:min(340px,88vw)}.top{font:800 11px Inter;letter-spacing:2px;color:#e3271d;text-transform:uppercase}
+h1{font:42px/1 Anton,Impact,sans-serif;text-transform:uppercase;margin:6px 0 22px}h1 span{color:#e3271d}input{width:100%;box-sizing:border-box;padding:14px;font:600 18px Inter;background:#171413;border:1.5px solid #3a3532;color:#fff;outline:none}input:focus{border-color:#e3271d}
+button{width:100%;margin-top:12px;padding:14px;background:#e3271d;color:#fff;border:0;font:800 15px Inter;text-transform:uppercase;letter-spacing:1px;cursor:pointer}.err{color:#e3271d;font-weight:600;margin:10px 0 0}</style></head>
+<body><form method="post" action="/admin/login"><div class="top">GDN · Acceso restringido</div><h1>Centro de <span>mando</span></h1>
+<input type="password" name="k" placeholder="Clave" autofocus autocomplete="current-password"><button>Entrar</button>${err ? '<p class="err">Clave incorrecta. Ya, claro.</p>' : ''}</form></body></html>`;
 
 /* ---- panel ---- */
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -165,13 +175,20 @@ http.createServer((req, res) => {
     req.on('end', () => { record(b, ip, String(req.headers['user-agent'] || '')); res.writeHead(204, { 'Cache-Control': 'no-store' }); res.end(); });
     return;
   }
-  if (url.pathname === '/admin' || url.pathname === '/admin/' || url.pathname === '/admin/export.csv') {
-    const ok = authOK(req, ip);
-    if (ok === null) { res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Panel sin configurar: falta ADMIN_PASSWORD en el servidor.'); }
-    if (!ok) { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Centro de mando", charset="UTF-8"', 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end('Acceso restringido.'); }
-    const h = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
-    if (url.pathname.endsWith('.csv')) { res.writeHead(200, Object.assign(h, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="tregua-metricas.csv"' })); return res.end(csv()); }
-    res.writeHead(200, Object.assign(h, { 'Content-Type': 'text/html; charset=utf-8' })); return res.end(page(url.searchParams.get('r')));
+  if (url.pathname.startsWith('/admin')) {
+    const H = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
+    if (!process.env.ADMIN_PASSWORD) { res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Panel sin configurar: falta ADMIN_PASSWORD en el servidor.'); }
+    if (url.pathname === '/admin/login' && req.method === 'POST') {
+      let b = ''; req.on('data', c => { b += c; if (b.length > 1024) req.destroy(); });
+      req.on('end', () => { const k = new URLSearchParams(b).get('k') || '';
+        if (pwOK(k, ip)) { const exp = String(Date.now() + 30 * 864e5);
+          res.writeHead(303, Object.assign(H, { Location: '/admin', 'Set-Cookie': `tadm=${exp}.${sign(exp)}; Path=/admin; Max-Age=${30 * 86400}; HttpOnly; Secure; SameSite=Lax` })); return res.end(); }
+        res.writeHead(401, Object.assign(H, { 'Content-Type': 'text/html; charset=utf-8' })); res.end(login(true)); });
+      return;
+    }
+    if (!cookieOK(req)) { res.writeHead(200, Object.assign(H, { 'Content-Type': 'text/html; charset=utf-8' })); return res.end(login(false)); }
+    if (url.pathname === '/admin/export.csv') { res.writeHead(200, Object.assign(H, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="tregua-metricas.csv"' })); return res.end(csv()); }
+    res.writeHead(200, Object.assign(H, { 'Content-Type': 'text/html; charset=utf-8' })); return res.end(page(url.searchParams.get('r')));
   }
   res.writeHead(404); res.end();
 }).listen(PORT, '127.0.0.1', () => console.log('stats en :' + PORT + ', datos en ' + DIR));
